@@ -1,0 +1,385 @@
+/* Gece Vardiyası: 2089 Çay Ocağı — genel stiller (yatay telefon öncelikli) */
+
+:root {
+  --amber: #ff9e44;
+  --copper: #b87333;
+  --walnut: #3e2723;
+  --cyan: #00f0ff;
+  --magenta: #ff007f;
+  --night: #0a0e1a;
+  --text: #f6e9d8;
+  --font: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+
+  /* Çentik ve ana ekran çubuğundan arındırılmış kenar boşlukları */
+  --edge-right: max(0.75rem, env(safe-area-inset-right));
+  --edge-bottom: max(0.625rem, env(safe-area-inset-bottom));
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--night);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+/* Kenarları karartan sinematik çerçeve */
+#vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 48%, transparent 52%, rgb(5 6 12 / 0.62) 100%);
+}
+
+/* Görünmez ölçü öğesi: main.js çentik payını buradan okur */
+#safe-area {
+  position: fixed;
+  visibility: hidden;
+  pointer-events: none;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* HUD katmanı: boş alanlar dokunuşu sahneye geçirir */
+#ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* ---------- Alt-orta bilgi satırı ---------- */
+
+#hint {
+  position: absolute;
+  left: 50%;
+  bottom: var(--edge-bottom);
+  max-width: 44vw;
+  margin: 0;
+  padding: 0.2rem 0.75rem;
+  border-bottom: 1px solid var(--cyan);
+  background: rgb(8 11 22 / 0.78);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, 0.4rem);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+#hint.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------- Bardak paneli ---------- */
+
+#cup-hud {
+  position: absolute;
+  right: var(--edge-right);
+  bottom: var(--edge-bottom);
+  width: 14.5rem;
+  padding: 0.5rem 0.6rem 0.6rem;
+  border: 1px solid rgb(255 158 68 / 0.4);
+  border-radius: 0.6rem;
+  background: rgb(10 14 26 / 0.8);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(0.75rem);
+  transition: opacity 0.25s ease, transform 0.25s ease, visibility 0s linear 0.25s;
+}
+
+#cup-hud.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.cup-hud-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+
+#cup-kind {
+  font-weight: 700;
+  color: var(--amber);
+}
+
+#cup-fill {
+  font-variant-numeric: tabular-nums;
+}
+
+.cup-hud-track {
+  position: relative;
+  height: 0.4rem;
+  margin: 0.3rem 0;
+  overflow: hidden;
+  border-radius: 0.2rem;
+  background: rgb(246 233 216 / 0.16);
+}
+
+#cup-bar {
+  width: 100%;
+  height: 100%;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* Her %25'te bir ölçü çizgisi */
+.cup-hud-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), rgb(246 233 216 / 0.7) calc(25% - 1px) 25%);
+}
+
+#cup-ingredients {
+  margin: 0 0 0.45rem;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: rgb(246 233 216 / 0.82);
+}
+
+.cup-hud-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.cup-hud-actions button {
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px solid rgb(246 233 216 / 0.35);
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--text);
+  font: 600 0.875rem/1 var(--font);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.cup-hud-actions #cup-serve {
+  flex: 1;
+  border-color: var(--amber);
+  background: var(--amber);
+  color: #23120a;
+}
+
+.cup-hud-actions button:active {
+  background: rgb(246 233 216 / 0.22);
+}
+
+.cup-hud-actions #cup-serve:active {
+  background: #ffbd80;
+}
+
+.cup-hud-actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cup-hud-actions button:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* Masaüstü ve tablet: daha ferah ölçüler */
+@media (min-width: 1000px) and (min-height: 560px) {
+  #hint {
+    padding: 0.5rem 1rem;
+    font-size: 0.9375rem;
+  }
+
+  #cup-hud {
+    width: 17rem;
+    padding: 0.8rem 0.9rem 0.9rem;
+  }
+
+  .cup-hud-line {
+    font-size: 1rem;
+  }
+
+  #cup-ingredients {
+    font-size: 0.8125rem;
+  }
+}
+
+/* ---------- Dikey telefon katmanı ---------- */
+
+#rotate {
+  position: fixed;
+  inset: 0;
+  display: none;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 2rem;
+  text-align: center;
+  background:
+    repeating-linear-gradient(0deg, rgb(0 240 255 / 0.035) 0 1px, transparent 1px 4px),
+    radial-gradient(circle at 50% 38%, #1b1636 0%, var(--night) 62%);
+}
+
+@media (orientation: portrait) and (pointer: coarse) {
+  #rotate {
+    display: grid;
+  }
+}
+
+#rotate svg {
+  width: 9.5rem;
+  height: 9.5rem;
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rotate-phone {
+  stroke: var(--cyan);
+  filter: drop-shadow(0 0 5px rgb(0 240 255 / 0.75));
+  transform-origin: 60px 63px;
+  animation: rotate-phone 2.8s ease-in-out infinite;
+}
+
+.rotate-arc {
+  stroke: var(--magenta);
+  filter: drop-shadow(0 0 5px rgb(255 0 127 / 0.75));
+}
+
+#rotate p {
+  max-width: 18rem;
+  margin: 0;
+  line-height: 1.45;
+}
+
+#rotate-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--amber);
+}
+
+#rotate-text {
+  font-size: 0.9375rem;
+  color: rgb(246 233 216 / 0.8);
+}
+
+@keyframes rotate-phone {
+  0%, 20% { transform: rotate(0deg); }
+  55%, 85% { transform: rotate(90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+/* ---------- Açılış perdesi ---------- */
+
+#loader {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 1.1rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: var(--night);
+  transition: opacity 1.6s ease, visibility 0s linear 1.6s;
+}
+
+#loader.is-done {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#loader-title {
+  margin: 0;
+  font-size: clamp(1rem, 2.4vw, 1.3rem);
+  font-weight: 600;
+  color: var(--amber);
+}
+
+#loader-text {
+  max-width: 46ch;
+  margin: 0 auto;
+  line-height: 1.6;
+  color: rgb(246 233 216 / 0.75);
+}
+
+#loader-text:empty {
+  display: none;
+}
+
+#loader-bar {
+  width: 11rem;
+  height: 2px;
+  margin: 0 auto;
+  overflow: hidden;
+  background: rgb(255 158 68 / 0.18);
+}
+
+#loader-bar::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: var(--amber);
+  animation: loader-slide 1.3s ease-in-out infinite alternate;
+}
+
+#loader.is-fatal #loader-bar {
+  display: none;
+}
+
+@keyframes loader-slide {
+  from { transform: translateX(-60%); }
+  to { transform: translateX(210%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #loader-bar::after,
+  .rotate-phone {
+    animation: none;
+  }
+
+  .rotate-phone {
+    transform: rotate(90deg);
+  }
+}
