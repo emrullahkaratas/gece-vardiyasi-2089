@@ -6,6 +6,10 @@
  *   update(dt,t) → her karede çağrılır
  *   release()    → basılı tüm parmakları bırakılmış sayar (ekran döndü, sekme değişti)
  *   clearServed()→ sunulan bardağı toplar, tezgâha temiz bardak koyar
+ *   openService(müşteri) / closeService() → servis düğmesini ve müşteriye dokunmayı açar, kapatır
+ *   setSuspended(true) → diyalog sürerken panel ve ipuçlarını gizler, dokunuşları bırakır
+ *   sip(ağız, bitince) → sunulan bardak müşterinin ağzına kalkar, yudumlanır, tabağına iner
+ *   cupPosition(hedef) → sunulmuş bardağın dünya konumu (müşterinin eli için) ya da null
  *   notify(text) → alt-orta bilgi satırında kısa mesaj
  */
 import * as THREE from 'three';
@@ -92,7 +96,7 @@ function haptic(pattern) {
 }
 
 /** Oyun döngüsüyle ilerleyen animasyonlar; finish() animasyonu sonuna atlatır. */
-function createTimeline() {
+export function createTimeline() {
   const active = new Set();
   return {
     run({ duration, delay = 0, ease = easeInOut, onUpdate, onComplete }) {
@@ -444,7 +448,7 @@ function createHud({ onDump, onServe }) {
       panel.classList.toggle('is-open', visible);
       panel.inert = !visible;
     },
-    render(state, names, busy) {
+    render(state, names, busy, canServe) {
       const tea = evaluateTea(state);
       const percent = Math.round(state.totalFill);
       kind.textContent = tea.label;
@@ -454,7 +458,7 @@ function createHud({ onDump, onServe }) {
       bar.style.backgroundColor = tea.kind === 'koyu' ? '#5a1a0c' : `#${css.getHexString()}`;
       ingredients.textContent = names.length ? names.join(', ') : 'Malzeme yok';
       dump.disabled = busy || (state.totalFill === 0 && names.length === 0);
-      serve.disabled = busy || state.totalFill === 0;
+      serve.disabled = busy || !canServe || state.totalFill === 0;
     },
     hint(text) {
       if (text === hintText) return;
@@ -490,6 +494,10 @@ export function createTeaSystem({ stage, onServe }) {
   let message = '';
   let messageLeft = 0;
   let firstTeaDone = false;
+  let customer = null; // servis açıkken karşıdaki müşteri
+  let suspended = false;
+  let hudShown = false;
+  let drunk = 0; // 0..1, müşterinin içtiği oran
   let shownFill = 0;
   let shownRatio = 0;
   let shownSyrup = 0;
@@ -546,7 +554,6 @@ export function createTeaSystem({ stage, onServe }) {
         state.hasCup = true;
         state.isServed = false;
         haptic(8);
-        hud.show(true);
         hudDirty = true;
       },
     });
@@ -555,7 +562,6 @@ export function createTeaSystem({ stage, onServe }) {
   const returnCup = () => {
     phase = 'moving';
     state.hasCup = false;
-    hud.show(false);
     haptic(10);
     glide(cup, cup.userData.home, {
       onComplete: () => {
@@ -758,6 +764,10 @@ export function createTeaSystem({ stage, onServe }) {
 
   const serveCup = () => {
     if (phase !== 'ready') return;
+    if (!customer) {
+      refuse('Tezgâhta bekleyen müşteri yok');
+      return;
+    }
     settleAll();
     if (state.totalFill === 0) {
       refuse('Boş bardak sunulmaz');
@@ -766,7 +776,7 @@ export function createTeaSystem({ stage, onServe }) {
     phase = 'serving';
     hudDirty = true;
     haptic([14, 60, 24]);
-    hud.show(false);
+    clearNotice();
     const result = evaluateTea(state);
     glide(cup, anchors.serve, {
       duration: 0.8,
@@ -776,6 +786,31 @@ export function createTeaSystem({ stage, onServe }) {
         state.isServed = true;
         firstTeaDone = true;
         onServe(result);
+      },
+    });
+  };
+
+  /** Bardak tabağından müşterinin ağzına kalkar, eğilir, seviyesi iner ve geri döner. */
+  const sip = (mouthPosition, onComplete) => {
+    if (phase !== 'served') return;
+    const { vessel } = cup.userData;
+    const rest = vessel.position.clone();
+    const raised = cup.worldToLocal(mouthPosition.clone()).add(new THREE.Vector3(0, -CUP_HEIGHT * 0.86, 0.075));
+    timeline.run({
+      duration: 3,
+      delay: 0.25,
+      ease: (k) => k,
+      onUpdate: (k) => {
+        const lift = easeInOut(Math.min(1, k / 0.32)) - easeInOut(Math.max(0, (k - 0.7) / 0.3));
+        const tilt = THREE.MathUtils.smoothstep(k, 0.3, 0.42) - THREE.MathUtils.smoothstep(k, 0.62, 0.74);
+        vessel.position.lerpVectors(rest, raised, lift);
+        vessel.rotation.x = -tilt * 0.62;
+        drunk = Math.max(drunk, THREE.MathUtils.smoothstep(k, 0.38, 0.64));
+      },
+      onComplete: () => {
+        vessel.position.copy(rest);
+        vessel.rotation.x = 0;
+        if (onComplete) onComplete();
       },
     });
   };
@@ -791,6 +826,7 @@ export function createTeaSystem({ stage, onServe }) {
       onComplete: () => {
         clearCup();
         shownFill = 0;
+        drunk = 0;
         state.hasCup = false;
         state.isServed = false;
         served.position.copy(served.userData.home);
@@ -819,6 +855,12 @@ export function createTeaSystem({ stage, onServe }) {
     } else if (phase === 'ready') refuse('Tepside zaten bir bardak var');
   };
 
+  // Bardağı uzatmanın ikinci yolu: hazır bardak varken müşteriye dokunmak
+  const pressCustomer = () => {
+    if (phase === 'ready' && state.totalFill > 0) serveCup();
+    else if (phase === 'idle' || phase === 'ready') refuse('Önce çayı hazırla');
+  };
+
   const input = createPointerInput(canvas, camera, hitboxes, {
     onPress(target, pointerType) {
       touchMode = pointerType !== 'mouse';
@@ -827,6 +869,7 @@ export function createTeaSystem({ stage, onServe }) {
       if (kind === 'cup') pressCup(target);
       else if (kind === 'tap') startPour(target);
       else if (kind === 'jar') addIngredient(target);
+      else if (kind === 'customer') pressCustomer();
       else if (kind === 'cat') {
         target.userData.poke();
         haptic([8, 30, 8, 30, 8]);
@@ -844,22 +887,26 @@ export function createTeaSystem({ stage, onServe }) {
   /* ---- Vurgu ve bilgi satırı ---- */
 
   // İlk çay sunulana kadar sıradaki adımın nesneleri hafifçe nabız gibi parlar
-  const isNextStep = (kind) => !firstTeaDone
+  const isNextStep = (kind) => !firstTeaDone && customer !== null && !suspended
     && ((phase === 'idle' && kind === 'cup') || (phase === 'ready' && state.totalFill === 0 && !pour && kind === 'tap'));
 
   const describe = (target) => {
     const { kind, label } = target.userData;
+    if (kind === 'customer') return phase === 'ready' && state.totalFill > 0 ? `[${touchMode ? 'Dokun' : 'Tıkla'}] Çayı uzat: ${label}` : label;
     if (target === cup && phase === 'ready') return state.totalFill === 0 ? 'Bardağı yerine koy' : 'Tepsideki bardak';
     const verb = kind === 'tap' ? 'Basılı tut' : touchMode ? 'Dokun' : 'Tıkla';
     return `[${verb}] ${label}`;
   };
 
   const currentHint = () => {
+    if (suspended) return '';
     if (messageLeft > 0) return message;
     if (hovered) return describe(hovered);
-    if (!firstTeaDone && phase === 'idle') return 'Bir bardağa dokun, tepsiye gelsin';
-    if (!firstTeaDone && phase === 'ready' && state.totalFill === 0 && !pour) return 'DEM veya SU musluğuna basılı tut';
-    return '';
+    if (firstTeaDone || !customer) return '';
+    if (phase === 'idle') return 'Bir bardağa dokun, tepsiye gelsin';
+    if (phase !== 'ready' || pour) return '';
+    if (state.totalFill === 0) return 'DEM veya SU musluğuna basılı tut';
+    return state.totalFill >= 75 ? 'Hazırsa Servis Et’e bas ya da müşteriye dokun' : '';
   };
 
   const valveTurn = new Map(Object.values(objects.taps).map((tap) => [tap, 0]));
@@ -868,7 +915,27 @@ export function createTeaSystem({ stage, onServe }) {
     state,
     notify,
     clearServed,
+    sip,
     release: () => input.releaseAll(),
+
+    openService(target) {
+      customer = target;
+      hudDirty = true;
+    },
+    closeService() {
+      customer = null;
+      hudDirty = true;
+    },
+    setSuspended(value) {
+      suspended = value;
+      if (!value) return;
+      hovered = null;
+      clearNotice();
+      input.releaseAll();
+    },
+    cupPosition(target) {
+      return phase === 'served' ? cup.userData.vessel.getWorldPosition(target) : null;
+    },
 
     update(dt, t) {
       timeline.update(dt);
@@ -876,7 +943,8 @@ export function createTeaSystem({ stage, onServe }) {
 
       // Sıvı görünümü gerçek değerleri yumuşakça izler
       const tea = evaluateTea(state);
-      shownFill = damp(shownFill, state.totalFill, state.totalFill < shownFill ? 14 : 10, dt);
+      const visibleFill = state.totalFill * (1 - drunk * 0.55);
+      shownFill = damp(shownFill, visibleFill, visibleFill < shownFill ? 14 : 10, dt);
       if (state.totalFill > 0) shownRatio = shownFill < 1 ? tea.ratio : damp(shownRatio, tea.ratio, 6, dt);
       shownSyrup = damp(shownSyrup, state.ingredients.includes('surup') ? 1 : 0, 3, dt);
       liquid.show(shownFill, shownRatio, shownSyrup);
@@ -910,9 +978,14 @@ export function createTeaSystem({ stage, onServe }) {
 
       messageLeft = Math.max(0, messageLeft - dt);
       hud.hint(currentHint());
+      const wantsHud = !suspended && (phase === 'ready' || phase === 'pouringOut');
+      if (wantsHud !== hudShown) {
+        hudShown = wantsHud;
+        hud.show(wantsHud);
+      }
       if (hudDirty) {
         hudDirty = false;
-        hud.render(state, added.map(({ jar }) => jar.userData.name), phase !== 'ready');
+        hud.render(state, added.map(({ jar }) => jar.userData.name), phase !== 'ready', customer !== null);
       }
     },
   };

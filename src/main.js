@@ -1,8 +1,9 @@
 /**
- * main.js — giriş noktası: sahneyi ve çay sistemini kurar, girdileri bağlar, oyun döngüsünü yürütür.
+ * main.js — giriş noktası: sahneyi, çay sistemini ve hikâyeyi kurar, girdileri bağlar, oyun döngüsünü yürütür.
  */
 import { createStage } from './scene.js';
 import { createTeaSystem } from './teaSystem.js';
+import { createStory } from './story.js';
 
 const MAX_PIXEL_RATIO = 1.5;
 const MIN_PIXEL_RATIO = 0.75;
@@ -102,14 +103,8 @@ function start() {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const mobile = window.matchMedia('(pointer: coarse)').matches;
   const stage = createStage(canvas, { reducedMotion, mobile });
-  const tea = createTeaSystem({
-    stage,
-    onServe(result) {
-      const extras = result.ingredients.length ? `, ${result.ingredients.length} malzemeli` : '';
-      tea.notify(`Sunuldu: ${result.label}${extras}`, 2.2);
-      tea.clearServed(1.5);
-    },
-  });
+  const tea = createTeaSystem({ stage, onServe: (result) => story.receiveTea(result) });
+  const story = createStory({ stage, tea });
 
   blockBrowserGestures();
   bindParallax(stage);
@@ -141,11 +136,13 @@ function start() {
     time += dt;
     stage.update(dt, time);
     tea.update(dt, time);
+    story.update(dt, time);
     stage.render();
     guardQuality(rawDelta);
 
     if (!ready) {
       ready = true;
+      story.start();
       loader.classList.add('is-done');
     }
   });

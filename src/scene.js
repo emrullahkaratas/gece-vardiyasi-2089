@@ -3,7 +3,7 @@
  *
  * Dışarıya tek bir fonksiyon açar: createStage(canvas).
  * Sonraki fazlar sahneye dönen nesne üzerinden erişir:
- *   stage.objects       → cups, taps, jars, cat, semaver, neonSign, cupSteam
+ *   stage.objects       → cups, taps, jars, cat, semaver, neonSign, cupSteam, doorLeaf
  *   stage.interactables → userData.interactable = true olan kök nesneler
  *   stage.hitboxes      → parmakla kolay tutturulan, görünmez ve geniş dokunma kutuları (raycast listesi)
  *   stage.anchors       → hazırlama alanı, dolum ağzı, sunum noktası, kapı, müşteri durma noktası
@@ -114,14 +114,14 @@ function canvasTexture(width, height, draw, { repeat = false, color = true } = {
 }
 
 /** Bloom eşiğini aşan, sisten isteğe bağlı etkilenen neon malzemesi. */
-function neonMaterial(color, intensity = 2.4, fog = false) {
+export function neonMaterial(color, intensity = 2.4, fog = false) {
   return new THREE.MeshBasicMaterial({
     color: new THREE.Color(color).multiplyScalar(intensity),
     fog,
   });
 }
 
-function mesh(geometry, material, { position, rotation, scale, cast = true, receive = true } = {}) {
+export function mesh(geometry, material, { position, rotation, scale, cast = true, receive = true } = {}) {
   const m = new THREE.Mesh(geometry, material);
   if (position) m.position.set(...position);
   if (rotation) m.rotation.set(...rotation);
@@ -147,14 +147,14 @@ function markInteractable(object, data) {
 
 /**
  * Hareket etmeyen parçaları malzemeye göre tek geometride birleştirir: çizim çağrısı azalır, görüntü değişmez.
- * Etkileşimli alt nesneler, instancing kullananlar ve çok malzemeliler olduğu gibi kalır.
+ * Etkileşimli veya hareketli (userData.animated) alt nesneler, instancing kullananlar ve çok malzemeliler olduğu gibi kalır.
  */
-function mergeStatic(root) {
+export function mergeStatic(root) {
   root.updateMatrixWorld(true);
   const toRoot = root.matrixWorld.clone().invert();
   const batches = new Map();
   const collect = (object) => {
-    if (object.userData.interactable) return;
+    if (object !== root && (object.userData.interactable || object.userData.animated)) return;
     if (object.isMesh && !object.isInstancedMesh && !Array.isArray(object.material)) {
       const key = [object.material.uuid, object.castShadow, object.receiveShadow, object.renderOrder].join('|');
       if (!batches.has(key)) batches.set(key, []);
@@ -187,7 +187,7 @@ function mergeStatic(root) {
 const HITBOX_MATERIAL = new THREE.MeshBasicMaterial();
 
 /** Görselden geniş, çizilmeyen dokunma kutusu. visible = false çizimi kapatır, raycast'i kapatmaz. */
-function addHitbox(root, size, position) {
+export function addHitbox(root, size, position) {
   const box = new THREE.Mesh(new THREE.BoxGeometry(...size), HITBOX_MATERIAL);
   box.position.set(...position);
   box.visible = false;
@@ -356,13 +356,26 @@ function createRoom(wood) {
   bar(0.045, win.top - win.bottom, 0.12, win.left + width / 3, midY);
   bar(0.045, win.top - win.bottom, 0.12, win.left + (width * 2) / 3, midY);
 
-  // Kapı: müşteriler sonraki fazlarda buradan girecek
+  // Kapı: müşteriler buradan girer. Kanat menteşesinden içeri açılır, arkasında geceye bakan boşluk görünür
   const door = new THREE.Group();
   door.position.set(-2.52, 0, z + 0.09);
   door.add(mesh(new RoundedBoxGeometry(0.98, 2.28, 0.05, 2, 0.015), frameWood, { position: [0, 1.14, 0] }));
-  door.add(mesh(new RoundedBoxGeometry(0.84, 2.14, 0.06, 2, 0.015),
-    new THREE.MeshStandardMaterial({ color: '#1f4a4c', roughness: 0.5, metalness: 0.2 }), { position: [0, 1.09, 0.02] }));
-  door.add(mesh(new THREE.PlaneGeometry(0.56, 0.86),
+  door.add(mesh(new THREE.PlaneGeometry(0.84, 2.14), new THREE.MeshBasicMaterial({
+    map: canvasTexture(64, 160, (ctx, w, h) => {
+      const g = ctx.createLinearGradient(0, 0, w * 0.6, h);
+      g.addColorStop(0, '#0d2233');
+      g.addColorStop(0.5, '#1a1230');
+      g.addColorStop(1, '#070a14');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }),
+  }), { position: [0, 1.09, 0.027], cast: false, receive: false }));
+  const leaf = new THREE.Group();
+  leaf.position.set(-0.42, 0, 0);
+  leaf.userData.animated = true;
+  leaf.add(mesh(new RoundedBoxGeometry(0.84, 2.14, 0.06, 2, 0.015),
+    new THREE.MeshStandardMaterial({ color: '#1f4a4c', roughness: 0.5, metalness: 0.2 }), { position: [0.42, 1.09, 0.02] }));
+  leaf.add(mesh(new THREE.PlaneGeometry(0.56, 0.86),
     new THREE.MeshBasicMaterial({
       map: canvasTexture(128, 196, (ctx, w, h) => {
         const g = ctx.createLinearGradient(0, 0, w, h);
@@ -372,12 +385,13 @@ function createRoom(wood) {
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, w, h);
       }),
-    }), { position: [0, 1.58, 0.056], cast: false, receive: false }));
+    }), { position: [0.42, 1.58, 0.056], cast: false, receive: false }));
   for (const x of [-0.29, 0, 0.29]) {
-    door.add(mesh(new THREE.BoxGeometry(0.03, 0.9, 0.03), frameWood, { position: [x, 1.58, 0.06] }));
+    leaf.add(mesh(new THREE.BoxGeometry(0.03, 0.9, 0.03), frameWood, { position: [0.42 + x, 1.58, 0.06] }));
   }
-  door.add(mesh(new THREE.SphereGeometry(0.035, 16, 12),
-    new THREE.MeshStandardMaterial({ color: PALETTE.brass, metalness: 0.9, roughness: 0.3 }), { position: [0.33, 1.02, 0.08] }));
+  leaf.add(mesh(new THREE.SphereGeometry(0.035, 16, 12),
+    new THREE.MeshStandardMaterial({ color: PALETTE.brass, metalness: 0.9, roughness: 0.3 }), { position: [0.75, 1.02, 0.08] }));
+  door.add(mergeStatic(leaf));
   door.add(mesh(new THREE.BoxGeometry(0.98, 0.018, 0.02), neonMaterial(PALETTE.cyan, 1.15), { position: [0, 2.32, 0.03], cast: false }));
   room.add(door);
 
@@ -413,7 +427,7 @@ function createRoom(wood) {
   }), { position: [0, 0, 0.014], cast: false }));
   room.add(picture);
 
-  return mergeStatic(room);
+  return { group: mergeStatic(room), doorLeaf: leaf };
 }
 
 function createCounter(wood) {
@@ -1803,7 +1817,8 @@ export function createStage(canvas, { reducedMotion = false, mobile = false } = 
   const brass = new THREE.MeshStandardMaterial({ color: PALETTE.brass, metalness: 0.9, roughness: 0.28, envMapIntensity: 1.6 });
   const Y = LAYOUT.counterY;
 
-  scene.add(createRoom(wood), createCounter(wood), createJarRack(wood), createPourPipe(brass));
+  const room = createRoom(wood);
+  scene.add(room.group, createCounter(wood), createJarRack(wood), createPourPipe(brass));
 
   const trayCopper = new THREE.MeshStandardMaterial({ color: PALETTE.copper, metalness: 0.85, roughness: 0.34, envMapIntensity: 1.5 });
   const tray = createTray(trayCopper);
@@ -1890,13 +1905,13 @@ export function createStage(canvas, { reducedMotion = false, mobile = false } = 
     camera,
     interactables,
     hitboxes,
-    objects: { cups, jars, tray, semaver, taps: { dem: demTap, su: waterTap }, cat: cat.group, neonSign: neonSign.group, cupSteam },
+    objects: { cups, jars, tray, semaver, taps: { dem: demTap, su: waterTap }, cat: cat.group, neonSign: neonSign.group, cupSteam, doorLeaf: room.doorLeaf },
     anchors: {
       prep: new THREE.Vector3(0.02, Y + 0.005, 0.385),
       outlet: new THREE.Vector3(0.02, Y + 0.243, 0.385),
-      serve: new THREE.Vector3(0.02, Y, -0.2),
+      serve: new THREE.Vector3(0.02, Y, -0.25),
       door: new THREE.Vector3(-2.5, 0, LAYOUT.windowZ + 0.45),
-      customer: new THREE.Vector3(0.05, 0, -1.05),
+      customer: new THREE.Vector3(0.03, 0, -0.75),
     },
 
     /** x ve y: ekran merkezine göre -1..1 */

@@ -37,9 +37,31 @@
       <p id="cup-ingredients">Malzeme yok</p>
       <div class="cup-hud-actions">
         <button id="cup-dump" type="button">Dök</button>
-        <button id="cup-serve" type="button">Müşteriye Sun</button>
+        <button id="cup-serve" type="button">Servis Et</button>
       </div>
     </section>
+
+    <section id="order-card" aria-label="Sipariş hatırlatması" inert>
+      <button id="order-toggle" type="button" aria-expanded="true" aria-controls="order-body">
+        <span id="order-title"></span>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 10 l5 -5 l5 5" /></svg>
+      </button>
+      <p id="order-body"></p>
+    </section>
+
+    <p id="score-pop" role="status"></p>
+
+    <div id="dialogue" role="dialog" aria-labelledby="dialogue-name" inert>
+      <div id="dialogue-box">
+        <div id="dialogue-speech">
+          <p id="dialogue-name"></p>
+          <p id="dialogue-text" aria-hidden="true"><span id="dialogue-typed"></span><span id="dialogue-rest"></span></p>
+          <p id="dialogue-live" aria-live="polite"></p>
+        </div>
+        <div id="dialogue-choices"></div>
+        <span id="dialogue-next" aria-hidden="true"></span>
+      </div>
+    </div>
   </div>
 
   <div id="rotate" role="alertdialog" aria-labelledby="rotate-title">
